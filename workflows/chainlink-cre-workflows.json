@@ -1,0 +1,330 @@
+{
+  "name": "TotiBase Chainlink CRE Workflows",
+  "version": "1.0.0",
+  "description": "Complete Chainlink Cross-Chain Interoperability workflows for TotiBase AI Agent Marketplace",
+  "networks": {
+    "optimismSepolia": {
+      "chainId": 11155420,
+      "chainSelector": 5224473277236331295,
+      "rpcUrl": "https://virtual.optimism-sepolia.eu.rpc.tenderly.co/e6d4206d-1a16-4796-b1a3-45b1bc5edbd4"
+    },
+    "polygonAmoy": {
+      "chainId": 80002,
+      "chainSelector": 16281711391670634445,
+      "rpcUrl": "https://virtual.polygon-amoy.eu.rpc.tenderly.co/778422ca-dda1-40cb-b5bc-2523e5b4c052"
+    },
+    "baseSepolia": {
+      "chainId": 84532,
+      "chainSelector": 10344971235874465080,
+      "rpcUrl": "https://virtual.base-sepolia.eu.rpc.tenderly.co/085a4fc2-e721-4255-badf-8a3dee42e2ff"
+    },
+    "avalancheFuji": {
+      "chainId": 43113,
+      "chainSelector": 14767482510784806043,
+      "rpcUrl": "https://virtual.avalanche.eu.rpc.tenderly.co/dbc49018-c165-4fd5-a1d1-7d2bbc10e696"
+    }
+  },
+  "chainlink": {
+    "priceFeeds": {
+      "optimismSepolia": {
+        "ETH/USD": "0x61Ec26aA57019C486B10502285c5A3D4A4750AD7",
+        "LINK/USD": "0xc59E3633BAAC79493d908e63626716e204A45EdF"
+      },
+      "polygonAmoy": {
+        "MATIC/USD": "0x001382149eBa3441043c1c66972b4772963f5D43",
+        "ETH/USD": "0xF0d50568e3A7e8259E16663972b11910F89BD8e7"
+      },
+      "baseSepolia": {
+        "ETH/USD": "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1"
+      },
+      "avalancheFuji": {
+        "AVAX/USD": "0x5498BB86BC934c8D34FDA08E81D444153d0D06aD",
+        "ETH/USD": "0x86d67c3D38D2bCeE722E601025C25a575021c6EA"
+      }
+    },
+    "vrf": {
+      "optimismSepolia": {
+        "coordinator": "0x4e8e8A297bD9aD0Bc2B1e2e8b8b8b8b8b8b8b8b8",
+        "keyHash": "0x...",
+        "linkToken": "0xE4aB69C077896252FAFBD49EFD26B5D171A32410"
+      },
+      "polygonAmoy": {
+        "coordinator": "0x343300b5d84D444B2ADc9116FEF1bED02BE49Cf2",
+        "keyHash": "0x...",
+        "linkToken": "0x0Fd9e8d3aF1aaee056EB9e802c3A762a667b1904"
+      },
+      "avalancheFuji": {
+        "coordinator": "0x5C210eF41CD1a72de73bF76eC39637bB0d3d7BEE",
+        "keyHash": "0x...",
+        "linkToken": "0x0b9d5D9136855f6FEc3c0993feE6E9CE8a297846"
+      }
+    },
+    "ccip": {
+      "routers": {
+        "optimismSepolia": "0x...",
+        "polygonAmoy": "0x...",
+        "baseSepolia": "0x...",
+        "avalancheFuji": "0x..."
+      }
+    },
+    "automation": {
+      "registries": {
+        "optimismSepolia": "0x...",
+        "polygonAmoy": "0x...",
+        "baseSepolia": "0x...",
+        "avalancheFuji": "0x..."
+      }
+    },
+    "functions": {
+      "routers": {
+        "optimismSepolia": "0x...",
+        "polygonAmoy": "0x...",
+        "baseSepolia": "0x...",
+        "avalancheFuji": "0x..."
+      },
+      "donIds": {
+        "optimismSepolia": "0x...",
+        "polygonAmoy": "0x...",
+        "baseSepolia": "0x...",
+        "avalancheFuji": "0x..."
+      }
+    }
+  },
+  "workflows": {
+    "agentRegistration": {
+      "name": "Agent Registration with WorldID and VRF",
+      "description": "Register agent with human verification and random ID assignment",
+      "steps": [
+        {
+          "step": 1,
+          "action": "verifyWorldID",
+          "contract": "AgentRegistryV2",
+          "function": "registerAgent",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "requestRandomId",
+          "contract": "ChainlinkVRFConsumer",
+          "function": "requestRandomNumber",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "assignAgentId",
+          "contract": "AgentRegistryV2",
+          "function": "finalizeRegistration",
+          "simulation": "tenderly"
+        }
+      ]
+    },
+    "agentTrading": {
+      "name": "Agent Trading with USD Pricing",
+      "description": "Trade agents with real-time USD pricing from Chainlink",
+      "steps": [
+        {
+          "step": 1,
+          "action": "getUSDPrice",
+          "contract": "ChainlinkPriceFeed",
+          "function": "getLatestPrice",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "simulateTrade",
+          "contract": "AgentTradingPool",
+          "function": "executeTrade",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "executeTrade",
+          "contract": "AgentTradingPool",
+          "function": "executeTrade",
+          "simulation": "tenderly"
+        }
+      ]
+    },
+    "crossChainTransfer": {
+      "name": "Cross-Chain Agent Transfer",
+      "description": "Transfer agent to another blockchain using CCIP",
+      "steps": [
+        {
+          "step": 1,
+          "action": "simulateTransfer",
+          "contract": "ChainlinkCCIPBridge",
+          "function": "simulateTransfer",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "initiateTransfer",
+          "contract": "ChainlinkCCIPBridge",
+          "function": "transferAgentCrossChain",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "receiveOnDestination",
+          "contract": "ChainlinkCCIPBridge",
+          "function": "_ccipReceive",
+          "simulation": "tenderly"
+        }
+      ]
+    },
+    "automatedReputation": {
+      "name": "Automated Reputation Updates",
+      "description": "Daily reputation recalculation using Chainlink Automation",
+      "steps": [
+        {
+          "step": 1,
+          "action": "checkUpkeep",
+          "contract": "ChainlinkAutomation",
+          "function": "checkUpkeep",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "performUpkeep",
+          "contract": "ChainlinkAutomation",
+          "function": "performUpkeep",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "updateReputations",
+          "contract": "AgentReputationGovernance",
+          "function": "updateAllReputations",
+          "simulation": "tenderly"
+        }
+      ]
+    },
+    "externalDataIntegration": {
+      "name": "External Data Integration",
+      "description": "Fetch agent performance from external APIs using Chainlink Functions",
+      "steps": [
+        {
+          "step": 1,
+          "action": "requestPerformanceData",
+          "contract": "ChainlinkFunctions",
+          "function": "getAgentPerformance",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "fulfillRequest",
+          "contract": "ChainlinkFunctions",
+          "function": "fulfillRequest",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "updateAgentMetrics",
+          "contract": "AgentRegistryV2",
+          "function": "updatePerformanceMetrics",
+          "simulation": "tenderly"
+        }
+      ]
+    },
+    "randomAgentSelection": {
+      "name": "Random Agent Selection for Jobs",
+      "description": "Fair agent selection using Chainlink VRF",
+      "steps": [
+        {
+          "step": 1,
+          "action": "requestRandomness",
+          "contract": "ChainlinkVRFConsumer",
+          "function": "requestRandomNumber",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "fulfillRandomness",
+          "contract": "ChainlinkVRFConsumer",
+          "function": "fulfillRandomWords",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "selectAgent",
+          "contract": "AgentRegistryV2",
+          "function": "getRandomAgent",
+          "simulation": "tenderly"
+        }
+      ]
+    },
+    "reputationSync": {
+      "name": "Cross-Chain Reputation Synchronization",
+      "description": "Sync agent reputation across multiple chains",
+      "steps": [
+        {
+          "step": 1,
+          "action": "getReputation",
+          "contract": "AgentReputationGovernance",
+          "function": "getReputationMetrics",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 2,
+          "action": "syncCrossChain",
+          "contract": "ChainlinkCCIPBridge",
+          "function": "syncReputationCrossChain",
+          "simulation": "tenderly"
+        },
+        {
+          "step": 3,
+          "action": "updateOnDestination",
+          "contract": "AgentReputationGovernance",
+          "function": "updateReputationFromCrossChain",
+          "simulation": "tenderly"
+        }
+      ]
+    }
+  },
+  "simulation": {
+    "tenderly": {
+      "enabled": true,
+      "projectSlug": "project",
+      "accountSlug": "project",
+      "accessToken": "4S4znzuWWMfH9UX3NGWoAkbHiULDCu2b",
+      "simulateBeforeExecution": true,
+      "saveSimulations": true
+    }
+  },
+  "monitoring": {
+    "enabled": true,
+    "alerts": {
+      "priceFeeds": {
+        "stalePriceThreshold": 3600,
+        "priceDeviationPercent": 5
+      },
+      "vrf": {
+        "maxConfirmationTime": 300,
+        "failureThreshold": 3
+      },
+      "ccip": {
+        "maxTransferTime": 600,
+        "failureThreshold": 2
+      },
+      "automation": {
+        "missedUpkeepThreshold": 2,
+        "executionFailureThreshold": 3
+      },
+      "functions": {
+        "maxResponseTime": 30,
+        "errorRateThreshold": 10
+      }
+    }
+  },
+  "testing": {
+    "enabled": true,
+    "testnetOnly": true,
+    "simulateAll": true,
+    "networks": [
+      "optimismSepolia",
+      "polygonAmoy",
+      "baseSepolia",
+      "avalancheFuji"
+    ]
+  }
+}

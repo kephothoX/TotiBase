@@ -1,0 +1,8 @@
+{
+  "agentId": "agent-demo-123",
+  "nullifierHash": "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+  "merkleRoot": "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "proof": "0x1234567890abcdef",
+  "verificationLevel": "orb",
+  "action": "agent-verification"
+}

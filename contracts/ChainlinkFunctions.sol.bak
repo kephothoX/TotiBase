@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@chainlink/contracts/src/v0.8/functions/v1_0_0/FunctionsClient.sol";
+import "@chainlink/contracts/src/v0.8/functions/v1_0_0/libraries/FunctionsRequest.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+
+/**
+ * @title ChainlinkFunctions
+ * @notice Off-chain computation and external API integration using Chainlink Functions
+ * @dev Fetches external data, performs complex calculations, and integrates with APIs
+ *
+ * CRE Workflow Integration:
+ * - External API data fetching (agent performance, social media scores)
+ * - Complex off-chain calculations (reputation metrics, analytics)
+ * - Social proof verification (Twitter, GitHub, LinkedIn)
+ * - Real-time market data integration
+ * - All function calls can be simulated on Tenderly before execution
+ */
+contract ChainlinkFunctions is FunctionsClient, Ownable {
+    using FunctionsRequest for FunctionsRequest.Request;
+
+    // Request tracking
+    struct FunctionRequest {
+        bytes32 requestId;
+        address requester;
+        string requestType;
+        bytes32 agentId;
+        uint256 timestamp;
+        bool fulfilled;
+        bytes response;
+        bytes error;
+    }
+
+    mapping(bytes32 => FunctionRequest) public requests;
+    bytes32[] public requestIds;
+
+    // Subscription configuration
+    uint64 public subscriptionId;
+    uint32 public gasLimit = 300000;
+    bytes32 public donId;
+
+    // JavaScript sources for different request types
+    mapping(string => string) public jsSources;
+
+    // Statistics
+    uint256 public totalRequests;
+    uint256 public totalFulfilled;
+    uint256 public totalErrors;
+
+    // Events
+    event RequestSent(
+        bytes32 indexed requestId,
+        string indexed requestType,
+        bytes32 indexed agentId,
+        address requester
+    );
+
+    event RequestFulfilled(
+        bytes32 indexed requestId,
+        bytes response
+    );
+
+    event RequestError(
+        bytes32 indexed requestId,
+        bytes error
+    );
+
+    event SourceUpdated(string indexed requestType, string source);
+
+    constructor(
+        address router,
+        uint64 _subscriptionId,
+        bytes32 _donId
+    ) FunctionsClient(router) Ownable(msg.sender) {
+        subscriptionId = _subscriptionId;
+        donId = _donId;
+
+        // Initialize default JavaScript sources
+        _initializeDefaultSources();
+    }
+
+    /**
+     * @notice Initialize default JavaScript sources for common use cases
+     */
+    function _initializeDefaultSources() internal {
+        // Agent performance from external API
+        jsSources["agentPerformance"] =
+            "const agentId = args[0];"
+            "const apiResponse = await Functions.makeHttpRequest({"
+            "  url: `https://api.totibase.com/agents/${agentId}/performance`,"
+            "  headers: { 'Authorization': `Bearer ${secrets.apiKey}` }"
+            "});"
+            "if (apiResponse.error) throw Error('API request failed');"
+            "const score = apiResponse.data.performanceScore;"
+            "return Functions.encodeUint256(score);";
+
+        // Social media reputation
+        jsSources["socialReputation"] =
+            "const handle = args[0];"
+            "const twitter = await Functions.makeHttpRequest({"
+            "  url: `https://api.twitter.com/2/users/by/username/${handle}`,"
+            "  headers: { 'Authorization': `Bearer ${secrets.twitterToken}` }"
+            "});"
+            "const github = await Functions.makeHttpRequest({"
+            "  url: `https://api.github.com/users/${handle}`,"
+            "  headers: { 'Authorization': `token ${secrets.githubToken}` }"
+            "});"
+            "const socialScore = twitter.data.public_metrics.followers_count * 0.3 + "
+            "                    github.data.public_repos * 0.7;"
+            "return Functions.encodeUint256(Math.floor(socialScore));";
+
+        // Market data
+        jsSources["marketData"] =
+            "const symbol = args[0];"
+            "const response = await Functions.makeHttpRequest({"
+            "  url: `https://api.coingecko.com/api/v3/simple/price?ids=${symbol}&vs_currencies=usd`"
+            "});"
+            "const price = response.data[symbol].usd;"
+            "return Functions.encodeUint256(Math.floor(price * 1e8));";
+    }
+
+    /**
+     * @notice Execute a Chainlink Function request
+     * @param requestType Type of request (agentPerformance, socialReputation, etc.)
+     * @param args Arguments for the JavaScript function
+     * @param secrets Encrypted secrets (API keys, tokens)
+     * @param agentId Associated agent ID (for tracking)
+     * @return requestId The request ID
+     */
+    function executeRequest(
+        string memory requestType,
+        string[] memory args,
+        bytes memory secrets,
+        bytes32 agentId
+    ) external returns (bytes32 requestId) {
+        require(bytes(jsSources[requestType]).length > 0, "Unknown request type");
+
+        // Build the request
+        FunctionsRequest.Request memory req;
+        req.initializeRequestForInlineJavaScript(jsSources[requestType]);
+
+        if (args.length > 0) {
+            req.setArgs(args);
+        }
+
+        if (secrets.length > 0) {
+            req.addSecretsReference(secrets);
+        }
+
+        // Send the request
+        requestId = _sendRequest(
+            req.encodeCBOR(),
+            subscriptionId,
+            gasLimit,
+            donId
+        );
+
+        // Store request info
+        requests[requestId] = FunctionRequest({
+            requestId: requestId,
+            requester: msg.sender,
+            requestType: requestType,
+            agentId: agentId,
+            timestamp: block.timestamp,
+            fulfilled: false,
+            response: "",
+            error: ""
+        });
+
+        requestIds.push(requestId);
+        totalRequests++;
+
+        emit RequestSent(requestId, requestType, agentId, msg.sender);
+
+        return requestId;
+    }
+
+    /**
+     * @notice Callback function for fulfilling requests
+     * @param requestId The request ID
+     * @param response The response data
+     * @param err Any error data
+     */
+    function fulfillRequest(
+        bytes32 requestId,
+        bytes memory response,
+        bytes memory err
+    ) internal override {
+        require(requests[requestId].timestamp > 0, "Request not found");
+
+        requests[requestId].fulfilled = true;
+        requests[requestId].response = response;
+        requests[requestId].error = err;
+
+        if (err.length > 0) {
+            totalErrors++;
+            emit RequestError(requestId, err);
+        } else {
+            totalFulfilled++;
+            emit RequestFulfilled(requestId, response);
+        }
+    }
+
+    /**
+     * @notice Get agent performance score from external API
+     * @param agentId The agent ID
+     * @param secrets Encrypted API credentials
+     * @return requestId The request ID
+     */
+    function getAgentPerformance(
+        bytes32 agentId,
+        bytes memory secrets
+    ) external returns (bytes32 requestId) {
+        string[] memory args = new string[](1);
+        args[0] = bytes32ToString(agentId);
+
+        return executeRequest("agentPerformance", args, secrets, agentId);
+    }
+
+    /**
+     * @notice Get social media reputation score
+     * @param agentId The agent ID
+     * @param handle Social media handle
+     * @param secrets Encrypted API credentials
+     * @return requestId The request ID
+     */
+    function getSocialReputation(
+        bytes32 agentId,
+        string memory handle,
+        bytes memory secrets
+    ) external returns (bytes32 requestId) {
+        string[] memory args = new string[](1);
+        args[0] = handle;
+
+        return executeRequest("socialReputation", args, secrets, agentId);
+    }
+
+    /**
+     * @notice Get market data for a token
+     * @param symbol Token symbol
+     * @param agentId Associated agent ID
+     * @return requestId The request ID
+     */
+    function getMarketData(
+        string memory symbol,
+        bytes32 agentId
+    ) external returns (bytes32 requestId) {
+        string[] memory args = new string[](1);
+        args[0] = symbol;
+
+        bytes memory emptySecrets;
+        return executeRequest("marketData", args, emptySecrets, agentId);
+    }
+
+    /**
+     * @notice Update JavaScript source for a request type
+     * @param requestType The request type
+     * @param source The JavaScript source code
+     */
+    function updateSource(
+        string memory requestType,
+        string memory source
+    ) external onlyOwner {
+        require(bytes(source).length > 0, "Empty source");
+        jsSources[requestType] = source;
+        emit SourceUpdated(requestType, source);
+    }
+
+    /**
+     * @notice Update subscription ID
+     * @param newSubscriptionId New subscription ID
+     */
+    function updateSubscriptionId(uint64 newSubscriptionId) external onlyOwner {
+        subscriptionId = newSubscriptionId;
+    }
+
+    /**
+     * @notice Update gas limit
+     * @param newGasLimit New gas limit
+     */
+    function updateGasLimit(uint32 newGasLimit) external onlyOwner {
+        require(newGasLimit >= 100000, "Gas limit too low");
+        require(newGasLimit <= 1000000, "Gas limit too high");
+        gasLimit = newGasLimit;
+    }
+
+    /**
+     * @notice Update DON ID
+     * @param newDonId New DON ID
+     */
+    function updateDonId(bytes32 newDonId) external onlyOwner {
+        donId = newDonId;
+    }
+
+    /**
+     * @notice Get request details
+     * @param requestId The request ID
+     * @return request The request details
+     */
+    function getRequest(bytes32 requestId)
+        external
+        view
+        returns (FunctionRequest memory)
+    {
+        return requests[requestId];
+    }
+
+    /**
+     * @notice Get request response as uint256
+     * @param requestId The request ID
+     * @return value The decoded uint256 value
+     */
+    function getRequestResponseUint256(bytes32 requestId)
+        external
+        view
+        returns (uint256)
+    {
+        require(requests[requestId].fulfilled, "Request not fulfilled");
+        require(requests[requestId].error.length == 0, "Request has error");
+
+        return abi.decode(requests[requestId].response, (uint256));
+    }
+
+    /**
+     * @notice Get request response as string
+     * @param requestId The request ID
+     * @return value The decoded string value
+     */
+    function getRequestResponseString(bytes32 requestId)
+        external
+        view
+        returns (string memory)
+    {
+        require(requests[requestId].fulfilled, "Request not fulfilled");
+        require(requests[requestId].error.length == 0, "Request has error");
+
+        return abi.decode(requests[requestId].response, (string));
+    }
+
+    /**
+     * @notice Get all request IDs
+     * @return Array of request IDs
+     */
+    function getAllRequestIds() external view returns (bytes32[] memory) {
+        return requestIds;
+    }
+
+    /**
+     * @notice Get statistics
+     * @return total Total requests
+     * @return fulfilled Total fulfilled
+     * @return errors Total errors
+     */
+    function getStatistics() external view returns (
+        uint256 total,
+        uint256 fulfilled,
+        uint256 errors
+    ) {
+        return (totalRequests, totalFulfilled, totalErrors);
+    }
+
+    /**
+     * @notice Get JavaScript source for a request type
+     * @param requestType The request type
+     * @return source The JavaScript source code
+     */
+    function getSource(string memory requestType)
+        external
+        view
+        returns (string memory)
+    {
+        return jsSources[requestType];
+    }
+
+    /**
+     * @notice Simulate function execution (for Tenderly simulation)
+     * @param requestType Type of request
+     * @param args Arguments
+     * @return success Whether simulation was successful
+     * @return estimatedGas Estimated gas cost
+     */
+    function simulateExecution(
+        string memory requestType,
+        string[] memory args
+    ) external view returns (bool success, uint256 estimatedGas) {
+        if (bytes(jsSources[requestType]).length == 0) {
+            return (false, 0);
+        }
+
+        // Estimate gas based on complexity
+        uint256 sourceLength = bytes(jsSources[requestType]).length;
+        uint256 argsLength = args.length;
+
+        estimatedGas = gasLimit + (sourceLength * 100) + (argsLength * 10000);
+
+        return (true, estimatedGas);
+    }
+
+    /**
+     * @notice Helper function to convert bytes32 to string
+     * @param _bytes32 The bytes32 value
+     * @return The string representation
+     */
+    function bytes32ToString(bytes32 _bytes32)
+        internal
+        pure
+        returns (string memory)
+    {
+        bytes memory bytesArray = new bytes(32);
+        for (uint256 i = 0; i < 32; i++) {
+            bytesArray[i] = _bytes32[i];
+        }
+        return string(bytesArray);
+    }
+}

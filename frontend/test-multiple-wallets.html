@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multiple Wallets Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #1a1a2e;
+            color: #fff;
+        }
+
+        .section {
+            background: #16213e;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 10px;
+            border: 2px solid #0f3460;
+        }
+
+        button {
+            background: #8B5CF6;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #7C3AED;
+        }
+
+        .result {
+            background: #0f3460;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .success {
+            border-left: 4px solid #10B981;
+        }
+
+        .error {
+            border-left: 4px solid #EF4444;
+        }
+
+        .info {
+            border-left: 4px solid #3B82F6;
+        }
+
+        h2 {
+            color: #8B5CF6;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🔍 Multiple Wallets Debugger</h1>
+    <p>This tool helps diagnose wallet connection issues when multiple wallets are installed.</p>
+
+    <div class="section">
+        <h2>Step 1: Detect Wallets</h2>
+        <button onclick="detectWallets()">Detect Installed Wallets</button>
+        <div id="detection-result"></div>
+    </div>
+
+    <div class="section">
+        <h2>Step 2: Check Providers</h2>
+        <button onclick="checkProviders()">Check window.ethereum.providers</button>
+        <div id="providers-result"></div>
+    </div>
+
+    <div class="section">
+        <h2>Step 3: Test Connection</h2>
+        <button onclick="connectMetaMask()">Connect MetaMask</button>
+        <button onclick="connectCoinbase()">Connect Coinbase</button>
+        <button onclick="connectBrave()">Connect Brave</button>
+        <button onclick="connectDefault()">Connect Default</button>
+        <div id="connection-result"></div>
+    </div>
+
+    <div class="section">
+        <h2>Step 4: Manual Provider Selection</h2>
+        <button onclick="listAllProviders()">List All Providers</button>
+        <div id="manual-result"></div>
+    </div>
+
+    <script>
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.textContent = message;
+            element.appendChild(div);
+        }
+
+        function clear(elementId) {
+            document.getElementById(elementId).innerHTML = '';
+        }
+
+        function detectWallets() {
+            clear('detection-result');
+
+            if (!window.ethereum) {
+                log('detection-result', '❌ No window.ethereum found!\nNo Web3 wallets are installed.', 'error');
+                return;
+            }
+
+            log('detection-result', '✅ window.ethereum exists', 'success');
+
+            const checks = {
+                'MetaMask': window.ethereum.isMetaMask,
+                'Brave Wallet': window.ethereum.isBraveWallet,
+                'Coinbase Wallet': window.ethereum.isCoinbaseWallet,
+                'Trust Wallet': window.ethereum.isTrust,
+                'Has Providers Array': !!window.ethereum.providers
+            };
+
+            let result = 'Wallet Detection Results:\n\n';
+            for (const [name, detected] of Object.entries(checks)) {
+                result += `${detected ? '✅' : '❌'} ${name}: ${detected}\n`;
+            }
+
+            log('detection-result', result, 'info');
+        }
+
+        function checkProviders() {
+            clear('providers-result');
+
+            if (!window.ethereum) {
+                log('providers-result', '❌ No window.ethereum found!', 'error');
+                return;
+            }
+
+            if (!window.ethereum.providers) {
+                log('providers-result', '⚠️ No providers array found.\nOnly one wallet is injecting into window.ethereum.', 'info');
+                return;
+            }
+
+            const providers = window.ethereum.providers;
+            log('providers-result', `✅ Found ${providers.length} providers in array`, 'success');
+
+            providers.forEach((provider, index) => {
+                let result = `\nProvider ${index + 1}:\n`;
+                result += `  isMetaMask: ${provider.isMetaMask || false}\n`;
+                result += `  isBraveWallet: ${provider.isBraveWallet || false}\n`;
+                result += `  isCoinbaseWallet: ${provider.isCoinbaseWallet || false}\n`;
+                result += `  isTrust: ${provider.isTrust || false}\n`;
+
+                // Identify the wallet
+                let walletName = 'Unknown';
+                if (provider.isMetaMask && !provider.isBraveWallet) walletName = 'MetaMask';
+                else if (provider.isBraveWallet) walletName = 'Brave Wallet';
+                else if (provider.isCoinbaseWallet) walletName = 'Coinbase Wallet';
+                else if (provider.isTrust) walletName = 'Trust Wallet';
+
+                result += `  → Identified as: ${walletName}`;
+
+                log('providers-result', result, 'info');
+            });
+        }
+
+        async function connectWithProvider(provider, name) {
+            clear('connection-result');
+            log('connection-result', `🔗 Attempting to connect to ${name}...`, 'info');
+
+            try {
+                const accounts = await provider.request({ method: 'eth_requestAccounts' });
+
+                if (accounts && accounts.length > 0) {
+                    let result = `✅ Successfully connected to ${name}!\n\n`;
+                    result += `Address: ${accounts[0]}\n`;
+
+                    // Get chain ID
+                    const chainId = await provider.request({ method: 'eth_chainId' });
+                    result += `Chain ID: ${parseInt(chainId, 16)}\n`;
+
+                    // Get balance
+                    const balance = await provider.request({
+                        method: 'eth_getBalance',
+                        params: [accounts[0], 'latest']
+                    });
+                    const ethBalance = parseInt(balance, 16) / 1e18;
+                    result += `Balance: ${ethBalance.toFixed(4)} ETH`;
+
+                    log('connection-result', result, 'success');
+                } else {
+                    log('connection-result', '❌ No accounts returned', 'error');
+                }
+            } catch (error) {
+                log('connection-result', `❌ Connection failed:\n${error.message}`, 'error');
+            }
+        }
+
+        function connectMetaMask() {
+            if (!window.ethereum) {
+                log('connection-result', '❌ No window.ethereum found!', 'error');
+                return;
+            }
+
+            // Try to find MetaMask in providers array
+            if (window.ethereum.providers) {
+                const metamask = window.ethereum.providers.find(p => p.isMetaMask && !p.isBraveWallet);
+                if (metamask) {
+                    connectWithProvider(metamask, 'MetaMask (from providers array)');
+                    return;
+                }
+            }
+
+            // Fallback to direct window.ethereum
+            if (window.ethereum.isMetaMask) {
+                connectWithProvider(window.ethereum, 'MetaMask (direct)');
+            } else {
+                log('connection-result', '❌ MetaMask not found', 'error');
+            }
+        }
+
+        function connectCoinbase() {
+            if (!window.ethereum) {
+                log('connection-result', '❌ No window.ethereum found!', 'error');
+                return;
+            }
+
+            if (window.ethereum.providers) {
+                const coinbase = window.ethereum.providers.find(p => p.isCoinbaseWallet);
+                if (coinbase) {
+                    connectWithProvider(coinbase, 'Coinbase Wallet');
+                    return;
+                }
+            }
+
+            if (window.ethereum.isCoinbaseWallet) {
+                connectWithProvider(window.ethereum, 'Coinbase Wallet');
+            } else {
+                log('connection-result', '❌ Coinbase Wallet not found', 'error');
+            }
+        }
+
+        function connectBrave() {
+            if (window.BraveWallet) {
+                connectWithProvider(window.BraveWallet, 'Brave Wallet (window.BraveWallet)');
+                return;
+            }
+
+            if (window.ethereum?.isBraveWallet) {
+                connectWithProvider(window.ethereum, 'Brave Wallet');
+            } else {
+                log('connection-result', '❌ Brave Wallet not found', 'error');
+            }
+        }
+
+        function connectDefault() {
+            if (!window.ethereum) {
+                log('connection-result', '❌ No window.ethereum found!', 'error');
+                return;
+            }
+
+            connectWithProvider(window.ethereum, 'Default Provider');
+        }
+
+        function listAllProviders() {
+            clear('manual-result');
+
+            if (!window.ethereum) {
+                log('manual-result', '❌ No window.ethereum found!', 'error');
+                return;
+            }
+
+            let result = 'Available Providers:\n\n';
+
+            if (window.ethereum.providers) {
+                result += `Found ${window.ethereum.providers.length} providers:\n\n`;
+                window.ethereum.providers.forEach((provider, index) => {
+                    result += `Provider ${index + 1}:\n`;
+                    result += `  window.ethereum.providers[${index}]\n`;
+
+                    if (provider.isMetaMask && !provider.isBraveWallet) {
+                        result += `  → MetaMask\n`;
+                        result += `  To connect: window.ethereum.providers[${index}].request({method: 'eth_requestAccounts'})\n`;
+                    } else if (provider.isBraveWallet) {
+                        result += `  → Brave Wallet\n`;
+                    } else if (provider.isCoinbaseWallet) {
+                        result += `  → Coinbase Wallet\n`;
+                    }
+                    result += '\n';
+                });
+            } else {
+                result += 'No providers array found.\n';
+                result += 'Using window.ethereum directly.\n\n';
+                result += 'To connect:\n';
+                result += 'window.ethereum.request({method: \'eth_requestAccounts\'})';
+            }
+
+            log('manual-result', result, 'info');
+        }
+
+        // Auto-run detection on load
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                detectWallets();
+                checkProviders();
+            }, 500);
+        });
+    </script>
+</body>
+
+</html>

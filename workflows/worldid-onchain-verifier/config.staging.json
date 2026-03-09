@@ -1,0 +1,15 @@
+{
+  "authorizedEVMAddress": "0x0000000000000000000000000000000000000000",
+  "worldIDRouterAddress": "0x0000000000000000000000000000000000000000",
+  "agentRegistryAddress": "0x0000000000000000000000000000000000000000",
+  "chainSelector": "sepolia-testnet",
+  "worldIDAppId": "app_staging_xxxxxxxxxxxxx",
+  "worldIDAction": "agent-verification",
+  "allowedVerificationLevels": ["orb", "device"],
+  "maxRetries": 3,
+  "retryDelay": 1000,
+  "maxExecutionTime": 60,
+  "gasLimitMultiplier": 1.2,
+  "verifyProofGasLimit": 500000,
+  "notificationWebhookUrl": ""
+}

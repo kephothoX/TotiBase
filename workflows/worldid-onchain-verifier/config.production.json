@@ -1,0 +1,15 @@
+{
+  "authorizedEVMAddress": "0x0000000000000000000000000000000000000000",
+  "worldIDRouterAddress": "0x0000000000000000000000000000000000000000",
+  "agentRegistryAddress": "0x0000000000000000000000000000000000000000",
+  "chainSelector": "ethereum-mainnet-1",
+  "worldIDAppId": "app_xxxxxxxxxxxxx",
+  "worldIDAction": "agent-verification",
+  "allowedVerificationLevels": ["orb"],
+  "maxRetries": 3,
+  "retryDelay": 2000,
+  "maxExecutionTime": 90,
+  "gasLimitMultiplier": 1.5,
+  "verifyProofGasLimit": 600000,
+  "notificationWebhookUrl": ""
+}

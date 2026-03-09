@@ -1,0 +1,9 @@
+{
+  "buyerAddress": "0x5dc087175332d2b7b38972c9fcd1a88b3a9186c8",
+  "worldIdProof": {
+    "nullifier_hash": "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+    "merkle_root": "0xfedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321",
+    "proof": "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+    "verification_level": "orb"
+  }
+}

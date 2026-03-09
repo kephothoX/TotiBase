@@ -1,0 +1,45 @@
+{
+  "name": "worldid-onchain-verifier-workflow",
+  "version": "1.0.0",
+  "description": "Chainlink CRE workflow for verifying World ID proofs on-chain",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "postinstall": "bunx cre-setup",
+    "build": "tsc",
+    "test": "vitest",
+    "test:watch": "vitest --watch",
+    "test:coverage": "vitest --coverage",
+    "simulate:local": "cre workflow simulate .",
+    "deploy:staging": "cre workflow deploy . --target staging",
+    "deploy:production": "cre workflow deploy . --target production",
+    "logs": "cre logs",
+    "status": "cre status"
+  },
+  "keywords": [
+    "chainlink",
+    "cre",
+    "workflow",
+    "worldid",
+    "verification",
+    "zero-knowledge",
+    "ethereum"
+  ],
+  "author": "TotiBase",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@chainlink/cre-sdk": "^1.0.3",
+    "viem": "2.34.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/bun": "1.2.21",
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0",
+    "@vitest/coverage-v8": "^1.2.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

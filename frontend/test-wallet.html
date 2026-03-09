@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wallet Connection Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        button {
+            background: #8b5cf6;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+
+        button:hover {
+            background: #7c3aed;
+        }
+
+        .result {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .success {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .info {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+
+        h1 {
+            color: #8b5cf6;
+        }
+
+        h2 {
+            color: #333;
+            margin-top: 0;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🔗 Wallet Connection Test</h1>
+    <p>Use this page to test if your wallet extension is working correctly.</p>
+
+    <div class="test-section">
+        <h2>1. Check if Wallet is Available</h2>
+        <button onclick="checkWallet()">Check Wallet</button>
+        <div id="wallet-check" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. Detect Wallet Type</h2>
+        <button onclick="detectWalletType()">Detect Type</button>
+        <div id="wallet-type" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. Request Connection</h2>
+        <button onclick="connectWallet()">Connect Wallet</button>
+        <div id="connection-result" class="result"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>4. Get Account Info</h2>
+        <button onclick="getAccountInfo()">Get Info</button>
+        <div id="account-info" class="result"></div>
+    </div>
+
+    <script>
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            element.textContent = message;
+            element.className = `result ${type}`;
+        }
+
+        function checkWallet() {
+            if (typeof window.ethereum !== 'undefined') {
+                log('wallet-check',
+                    '✅ Wallet detected!\n\n' +
+                    'window.ethereum exists: true\n' +
+                    'isMetaMask: ' + (window.ethereum.isMetaMask || false) + '\n' +
+                    'isBraveWallet: ' + (window.ethereum.isBraveWallet || false) + '\n' +
+                    'isCoinbaseWallet: ' + (window.ethereum.isCoinbaseWallet || false),
+                    'success'
+                );
+            } else {
+                log('wallet-check',
+                    '❌ No wallet detected!\n\n' +
+                    'Please install MetaMask, Brave Wallet, or Coinbase Wallet.',
+                    'error'
+                );
+            }
+        }
+
+        function detectWalletType() {
+            if (typeof window.ethereum === 'undefined') {
+                log('wallet-type', '❌ No wallet found', 'error');
+                return;
+            }
+
+            let walletType = 'Unknown';
+            if (window.ethereum.isBraveWallet) {
+                walletType = 'Brave Wallet';
+            } else if (window.ethereum.isMetaMask) {
+                walletType = 'MetaMask';
+            } else if (window.ethereum.isCoinbaseWallet) {
+                walletType = 'Coinbase Wallet';
+            } else {
+                walletType = 'Generic Web3 Wallet';
+            }
+
+            log('wallet-type',
+                '✅ Wallet Type: ' + walletType + '\n\n' +
+                'Properties:\n' +
+                JSON.stringify({
+                    isMetaMask: window.ethereum.isMetaMask,
+                    isBraveWallet: window.ethereum.isBraveWallet,
+                    isCoinbaseWallet: window.ethereum.isCoinbaseWallet,
+                }, null, 2),
+                'success'
+            );
+        }
+
+        async function connectWallet() {
+            if (typeof window.ethereum === 'undefined') {
+                log('connection-result', '❌ No wallet found', 'error');
+                return;
+            }
+
+            try {
+                log('connection-result', '⏳ Requesting connection...', 'info');
+
+                const accounts = await window.ethereum.request({
+                    method: 'eth_requestAccounts'
+                });
+
+                log('connection-result',
+                    '✅ Connected successfully!\n\n' +
+                    'Account: ' + accounts[0] + '\n' +
+                    'Total accounts: ' + accounts.length,
+                    'success'
+                );
+            } catch (error) {
+                log('connection-result',
+                    '❌ Connection failed!\n\n' +
+                    'Error: ' + error.message + '\n\n' +
+                    'Code: ' + (error.code || 'N/A'),
+                    'error'
+                );
+            }
+        }
+
+        async function getAccountInfo() {
+            if (typeof window.ethereum === 'undefined') {
+                log('account-info', '❌ No wallet found', 'error');
+                return;
+            }
+
+            try {
+                log('account-info', '⏳ Getting account info...', 'info');
+
+                const accounts = await window.ethereum.request({
+                    method: 'eth_accounts'
+                });
+
+                if (accounts.length === 0) {
+                    log('account-info',
+                        '⚠️ No accounts connected\n\n' +
+                        'Click "Connect Wallet" first',
+                        'error'
+                    );
+                    return;
+                }
+
+                const chainId = await window.ethereum.request({
+                    method: 'eth_chainId'
+                });
+
+                const balance = await window.ethereum.request({
+                    method: 'eth_getBalance',
+                    params: [accounts[0], 'latest']
+                });
+
+                const balanceInEth = parseInt(balance, 16) / 1e18;
+
+                log('account-info',
+                    '✅ Account Information:\n\n' +
+                    'Address: ' + accounts[0] + '\n' +
+                    'Chain ID: ' + parseInt(chainId, 16) + ' (0x' + parseInt(chainId, 16).toString(16) + ')\n' +
+                    'Balance: ' + balanceInEth.toFixed(4) + ' ETH\n' +
+                    'Raw Balance: ' + balance,
+                    'success'
+                );
+            } catch (error) {
+                log('account-info',
+                    '❌ Failed to get account info!\n\n' +
+                    'Error: ' + error.message,
+                    'error'
+                );
+            }
+        }
+
+        // Auto-check on load
+        window.addEventListener('load', () => {
+            checkWallet();
+        });
+    </script>
+</body>
+
+</html>

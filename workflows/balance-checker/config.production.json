@@ -1,0 +1,14 @@
+{
+  "authorizedEVMAddress": "0x0000000000000000000000000000000000000000",
+  "balanceVerifierAddress": "0x0000000000000000000000000000000000000000",
+  "chainSelector": "ethereum-mainnet-1",
+  "requirements": {
+    "createAgent": "10000000000000000",
+    "hireAgent": "5000000000000000",
+    "verifyWallet": "1000000000000000"
+  },
+  "maxRetries": 3,
+  "retryDelay": 2000,
+  "maxExecutionTime": 60,
+  "gasLimitMultiplier": 1.5
+}

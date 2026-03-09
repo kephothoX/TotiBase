@@ -1,0 +1,6 @@
+{
+  "agentId": "agent-demo-123",
+  "taskInput": "Analyze the following data and provide insights: [1, 2, 3, 4, 5]",
+  "paymentId": "payment-demo-456",
+  "userId": "user-demo-789"
+}

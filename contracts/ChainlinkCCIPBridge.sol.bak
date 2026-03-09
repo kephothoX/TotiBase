@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@chainlink/contracts-ccip/contracts/interfaces/IRouterClient.sol";
+import "@chainlink/contracts-ccip/contracts/libraries/Client.sol";
+import "@chainlink/contracts-ccip/contracts/applications/CCIPReceiver.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+import "./AgentRegistryV2.sol";
+
+/**
+ * @title ChainlinkCCIPBridge
+ * @notice Cross-chain agent transfers and reputation synchronization using Chainlink CCIP
+ * @dev Enables agents to operate across multiple blockchain networks
+ *
+ * CRE Workflow Integration:
+ * - Cross-chain agent migration
+ * - Reputation synchronization across chains
+ * - Cross-chain collaboration
+ * - Multi-chain marketplace operations
+ * - All transfers can be simulated on Tenderly before execution
+ */
+contract ChainlinkCCIPBridge is CCIPReceiver, Ownable {
+    // Connected contracts
+    AgentRegistryV2 public agentRegistry;
+    IERC20 public linkToken;
+
+    // Supported destination chains
+    mapping(uint64 => bool) public supportedChains;
+    mapping(uint64 => address) public destinationBridges;
+
+    // Transfer tracking
+    struct AgentTransfer {
+        bytes32 agentId;
+        address agentAddress;
+        string metadataURI;
+        uint256 reputation;
+        uint256 totalJobs;
+        uint256 successfulJobs;
+        uint64 sourceChain;
+        uint64 destinationChain;
+        address sender;
+        uint256 timestamp;
+        bool completed;
+    }
+
+    mapping(bytes32 => AgentTransfer) public transfers;
+    mapping(bytes32 => bytes32) public ccipMessageIdToTransferId;
+    bytes32[] public transferIds;
+
+    // Statistics
+    uint256 public totalTransfersSent;
+    uint256 public totalTransfersReceived;
+    uint256 public totalReputationSyncs;
+
+    // Events
+    event AgentTransferInitiated(
+        bytes32 indexed transferId,
+        bytes32 indexed agentId,
+        uint64 indexed destinationChain,
+        bytes32 ccipMessageId
+    );
+
+    event AgentTransferReceived(
+        bytes32 indexed transferId,
+        bytes32 indexed agentId,
+        uint64 indexed sourceChain,
+        bytes32 ccipMessageId
+    );
+
+    event AgentTransferCompleted(
+        bytes32 indexed transferId,
+        bytes32 indexed agentId
+    );
+
+    event ReputationSynced(
+        bytes32 indexed agentId,
+        uint64[] destinationChains,
+        uint256 reputation
+    );
+
+    event ChainSupported(uint64 indexed chainSelector, address bridgeAddress);
+    event ChainUnsupported(uint64 indexed chainSelector);
+
+    constructor(
+        address _router,
+        address _link,
+        address _agentRegistry
+    ) CCIPReceiver(_router) Ownable(msg.sender) {
+        require(_link != address(0), "Invalid LINK token");
+        require(_agentRegistry != address(0), "Invalid agent registry");
+
+        linkToken = IERC20(_link);
+        agentRegistry = AgentRegistryV2(_agentRegistry);
+    }
+
+    /**
+     * @notice Transfer agent to another chain
+     * @param agentId The agent ID to transfer
+     * @param destinationChainSelector The destination chain selector
+     * @param gasLimit Gas limit for destination execution
+     * @return transferId The transfer ID
+     * @return messageId The CCIP message ID
+     */
+    function transferAgentCrossChain(
+        bytes32 agentId,
+        uint64 destinationChainSelector,
+        uint256 gasLimit
+    ) external returns (bytes32 transferId, bytes32 messageId) {
+        require(supportedChains[destinationChainSelector], "Chain not supported");
+        require(destinationBridges[destinationChainSelector] != address(0), "No bridge on destination");
+
+        // Get agent data from registry
+        (
+            address agentAddress,
+            string memory metadataURI,
+            uint256 reputation,
+            uint256 totalJobs,
+            uint256 successfulJobs,
+            bool isActive
+        ) = agentRegistry.getAgentDetails(agentId);
+
+        require(isActive, "Agent not active");
+        require(agentAddress == msg.sender, "Not agent owner");
+
+        // Generate transfer ID
+        transferId = keccak256(abi.encodePacked(
+            agentId,
+            destinationChainSelector,
+            block.timestamp,
+            msg.sender
+        ));
+
+        // Encode agent data
+        bytes memory data = abi.encode(
+            transferId,
+            agentId,
+            agentAddress,
+            metadataURI,
+            reputation,
+            totalJobs,
+            successfulJobs
+        );
+
+        // Build CCIP message
+        Client.EVM2AnyMessage memory message = Client.EVM2AnyMessage({
+            receiver: abi.encode(destinationBridges[destinationChainSelector]),
+            data: data,
+            tokenAmounts: new Client.EVMTokenAmount[](0),
+            extraArgs: Client._argsToBytes(
+                Client.EVMExtraArgsV1({gasLimit: gasLimit})
+            ),
+            feeToken: address(linkToken)
+        });
+
+        // Calculate fees
+        uint256 fees = IRouterClient(i_router).getFee(
+            destinationChainSelector,
+            message
+        );
+
+        // Approve LINK for fees
+        require(linkToken.balanceOf(msg.sender) >= fees, "Insufficient LINK");
+        require(
+            linkToken.transferFrom(msg.sender, address(this), fees),
+            "LINK transfer failed"
+        );
+        linkToken.approve(i_router, fees);
+
+        // Send message
+        messageId = IRouterClient(i_router).ccipSend(
+            destinationChainSelector,
+            message
+        );
+
+        // Store transfer info
+        transfers[transferId] = AgentTransfer({
+            agentId: agentId,
+            agentAddress: agentAddress,
+            metadataURI: metadataURI,
+            reputation: reputation,
+            totalJobs: totalJobs,
+            successfulJobs: successfulJobs,
+            sourceChain: uint64(block.chainid),
+            destinationChain: destinationChainSelector,
+            sender: msg.sender,
+            timestamp: block.timestamp,
+            completed: false
+        });
+
+        ccipMessageIdToTransferId[messageId] = transferId;
+        transferIds.push(transferId);
+
+        // Deactivate agent on source chain
+        agentRegistry.deactivateAgent(agentId);
+
+        totalTransfersSent++;
+
+        emit AgentTransferInitiated(
+            transferId,
+            agentId,
+            destinationChainSelector,
+            messageId
+        );
+
+        return (transferId, messageId);
+    }
+
+    /**
+     * @notice Receive agent from another chain (called by CCIP)
+     * @param message The CCIP message
+     */
+    function _ccipReceive(
+        Client.Any2EVMMessage memory message
+    ) internal override {
+        // Decode agent data
+        (
+            bytes32 transferId,
+            bytes32 agentId,
+            address agentAddress,
+            string memory metadataURI,
+            uint256 reputation,
+            uint256 totalJobs,
+            uint256 successfulJobs
+        ) = abi.decode(
+            message.data,
+            (bytes32, bytes32, address, string, uint256, uint256, uint256)
+        );
+
+        // Register agent on destination chain
+        agentRegistry.registerAgentFromCrossChain(
+            agentId,
+            agentAddress,
+            metadataURI,
+            reputation,
+            totalJobs,
+            successfulJobs
+        );
+
+        // Store transfer info
+        transfers[transferId] = AgentTransfer({
+            agentId: agentId,
+            agentAddress: agentAddress,
+            metadataURI: metadataURI,
+            reputation: reputation,
+            totalJobs: totalJobs,
+            successfulJobs: successfulJobs,
+            sourceChain: message.sourceChainSelector,
+            destinationChain: uint64(block.chainid),
+            sender: abi.decode(message.sender, (address)),
+            timestamp: block.timestamp,
+            completed: true
+        });
+
+        ccipMessageIdToTransferId[message.messageId] = transferId;
+        transferIds.push(transferId);
+
+        totalTransfersReceived++;
+
+        emit AgentTransferReceived(
+            transferId,
+            agentId,
+            message.sourceChainSelector,
+            message.messageId
+        );
+
+        emit AgentTransferCompleted(transferId, agentId);
+    }
+
+    /**
+     * @notice Sync agent reputation across multiple chains
+     * @param agentId The agent ID
+     * @param destinationChains Array of destination chain selectors
+     * @param gasLimit Gas limit for each destination
+     * @return messageIds Array of CCIP message IDs
+     */
+    function syncReputationCrossChain(
+        bytes32 agentId,
+        uint64[] memory destinationChains,
+        uint256 gasLimit
+    ) external returns (bytes32[] memory messageIds) {
+        // Get agent reputation
+        (
+            ,
+            ,
+            uint256 reputation,
+            uint256 totalJobs,
+            uint256 successfulJobs,
+            bool isActive
+        ) = agentRegistry.getAgentDetails(agentId);
+
+        require(isActive, "Agent not active");
+
+        messageIds = new bytes32[](destinationChains.length);
+
+        for (uint256 i = 0; i < destinationChains.length; i++) {
+            uint64 destChain = destinationChains[i];
+            require(supportedChains[destChain], "Chain not supported");
+            require(destinationBridges[destChain] != address(0), "No bridge on destination");
+
+            // Encode reputation data
+            bytes memory data = abi.encode(
+                agentId,
+                reputation,
+                totalJobs,
+                successfulJobs,
+                block.timestamp
+            );
+
+            // Build CCIP message
+            Client.EVM2AnyMessage memory message = Client.EVM2AnyMessage({
+                receiver: abi.encode(destinationBridges[destChain]),
+                data: data,
+                tokenAmounts: new Client.EVMTokenAmount[](0),
+                extraArgs: Client._argsToBytes(
+                    Client.EVMExtraArgsV1({gasLimit: gasLimit})
+                ),
+                feeToken: address(linkToken)
+            });
+
+            // Calculate and pay fees
+            uint256 fees = IRouterClient(i_router).getFee(destChain, message);
+            require(linkToken.balanceOf(msg.sender) >= fees, "Insufficient LINK");
+            require(
+                linkToken.transferFrom(msg.sender, address(this), fees),
+                "LINK transfer failed"
+            );
+            linkToken.approve(i_router, fees);
+
+            // Send message
+            messageIds[i] = IRouterClient(i_router).ccipSend(destChain, message);
+        }
+
+        totalReputationSyncs++;
+
+        emit ReputationSynced(agentId, destinationChains, reputation);
+
+        return messageIds;
+    }
+
+    /**
+     * @notice Add supported destination chain
+     * @param chainSelector The chain selector
+     * @param bridgeAddress The bridge contract address on destination chain
+     */
+    function addSupportedChain(
+        uint64 chainSelector,
+        address bridgeAddress
+    ) external onlyOwner {
+        require(bridgeAddress != address(0), "Invalid bridge address");
+        supportedChains[chainSelector] = true;
+        destinationBridges[chainSelector] = bridgeAddress;
+        emit ChainSupported(chainSelector, bridgeAddress);
+    }
+
+    /**
+     * @notice Remove supported destination chain
+     * @param chainSelector The chain selector
+     */
+    function removeSupportedChain(uint64 chainSelector) external onlyOwner {
+        supportedChains[chainSelector] = false;
+        delete destinationBridges[chainSelector];
+        emit ChainUnsupported(chainSelector);
+    }
+
+    /**
+     * @notice Update agent registry address
+     * @param newRegistry New registry address
+     */
+    function updateAgentRegistry(address newRegistry) external onlyOwner {
+        require(newRegistry != address(0), "Invalid registry");
+        agentRegistry = AgentRegistryV2(newRegistry);
+    }
+
+    /**
+     * @notice Withdraw LINK tokens
+     * @param to Recipient address
+     * @param amount Amount to withdraw
+     */
+    function withdrawLink(address to, uint256 amount) external onlyOwner {
+        require(to != address(0), "Invalid recipient");
+        require(linkToken.transfer(to, amount), "Transfer failed");
+    }
+
+    /**
+     * @notice Get transfer details
+     * @param transferId The transfer ID
+     * @return transfer The transfer details
+     */
+    function getTransfer(bytes32 transferId)
+        external
+        view
+        returns (AgentTransfer memory)
+    {
+        return transfers[transferId];
+    }
+
+    /**
+     * @notice Get all transfer IDs
+     * @return Array of transfer IDs
+     */
+    function getAllTransferIds() external view returns (bytes32[] memory) {
+        return transferIds;
+    }
+
+    /**
+     * @notice Get statistics
+     * @return sent Total transfers sent
+     * @return received Total transfers received
+     * @return syncs Total reputation syncs
+     */
+    function getStatistics() external view returns (
+        uint256 sent,
+        uint256 received,
+        uint256 syncs
+    ) {
+        return (totalTransfersSent, totalTransfersReceived, totalReputationSyncs);
+    }
+
+    /**
+     * @notice Simulate cross-chain transfer (for Tenderly simulation)
+     * @param agentId The agent ID
+     * @param destinationChainSelector The destination chain
+     * @param gasLimit Gas limit
+     * @return success Whether simulation was successful
+     * @return estimatedFees Estimated LINK fees
+     */
+    function simulateTransfer(
+        bytes32 agentId,
+        uint64 destinationChainSelector,
+        uint256 gasLimit
+    ) external view returns (bool success, uint256 estimatedFees) {
+        if (!supportedChains[destinationChainSelector]) {
+            return (false, 0);
+        }
+
+        if (destinationBridges[destinationChainSelector] == address(0)) {
+            return (false, 0);
+        }
+
+        // Get agent data
+        (
+            ,
+            ,
+            ,
+            ,
+            ,
+            bool isActive
+        ) = agentRegistry.getAgentDetails(agentId);
+
+        if (!isActive) {
+            return (false, 0);
+        }
+
+        // Estimate fees (simplified)
+        // In production, this would call IRouterClient.getFee()
+        estimatedFees = gasLimit * 1e15; // Rough estimate
+
+        return (true, estimatedFees);
+    }
+}

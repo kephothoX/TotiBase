@@ -1,0 +1,29 @@
+# ==========================================================================
+# CRE PROJECT CONFIGURATION
+# ==========================================================================
+# This file configures RPC endpoints and settings for CRE workflow simulation
+
+local-simulation:
+  rpcs:
+    - chain-name: ethereum-testnet-sepolia
+      url: https://rpc.sepolia.org
+    - chain-name: ethereum-mainnet
+      url: https://cloudflare-eth.com
+
+staging:
+  rpcs:
+    - chain-name: ethereum-testnet-sepolia
+      url: https://rpc.sepolia.org
+    - chain-name: polygon-testnet-amoy
+      url: https://rpc-amoy.polygon.technology
+    - chain-name: arbitrum-testnet-sepolia
+      url: https://sepolia-rollup.arbitrum.io/rpc
+
+production:
+  rpcs:
+    - chain-name: ethereum-mainnet
+      url: https://cloudflare-eth.com
+    - chain-name: polygon-mainnet
+      url: https://polygon-rpc.com
+    - chain-name: arbitrum-mainnet
+      url: https://arb1.arbitrum.io/rpc

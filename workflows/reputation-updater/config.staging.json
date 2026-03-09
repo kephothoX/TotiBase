@@ -1,0 +1,10 @@
+{
+  "agentRegistryAddress": "0x0000000000000000000000000000000000000000",
+  "chainSelector": "ethereum-testnet-sepolia",
+  "schedule": "0 0 * * *",
+  "successRateWeight": 0.7,
+  "previousScoreWeight": 0.3,
+  "lowPerformanceThreshold": 50,
+  "batchSize": 100,
+  "maxExecutionTime": 300
+}

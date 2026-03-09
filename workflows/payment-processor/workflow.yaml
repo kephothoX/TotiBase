@@ -1,0 +1,28 @@
+# ==========================================================================
+# CRE WORKFLOW SETTINGS FILE - Payment Processor
+# ==========================================================================
+# EVM log-triggered workflow that processes x402 micropayments
+
+local-simulation:
+  user-workflow:
+    workflow-name: "payment-processor-local"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.staging.json"
+    secrets-path: "../../secrets.yaml"
+
+staging:
+  user-workflow:
+    workflow-name: "payment-processor-staging"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.staging.json"
+    secrets-path: "../../secrets.yaml"
+
+production:
+  user-workflow:
+    workflow-name: "payment-processor-production"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.production.json"
+    secrets-path: "../../secrets.yaml"

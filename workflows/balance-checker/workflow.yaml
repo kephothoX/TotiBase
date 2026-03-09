@@ -1,0 +1,225 @@
+# ==========================================================================
+# CRE WORKFLOW SETTINGS FILE - Balance Checker
+# ==========================================================================
+# HTTP-triggered workflow that verifies wallet balance before operations
+
+local-simulation:
+  user-workflow:
+    workflow-name: "balance-checker-local"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.staging.json"
+    secrets-path: "../../secrets.yaml"
+
+staging:
+  user-workflow:
+    workflow-name: "balance-checker-staging"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.staging.json"
+    secrets-path: "../../secrets.yaml"
+
+production:
+  user-workflow:
+    workflow-name: "balance-checker-production"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.production.json"
+    secrets-path: "../../secrets.yaml"
+
+# Legacy documentation format (kept for reference)
+# Workflow triggers
+  - type: webhook
+    name: balance_check_request
+    description: Triggered when balance check is requested
+
+  - type: event
+    name: agent_creation_requested
+    description: Triggered before agent creation
+
+  - type: event
+    name: agent_hire_requested
+    description: Triggered before agent hiring
+
+# Workflow inputs
+inputs:
+  - name: wallet_address
+    type: address
+    required: true
+    description: Wallet address to check
+
+  - name: action_type
+    type: string
+    required: true
+    enum: [create_agent, hire_agent, verify_wallet]
+    description: Type of action requiring balance check
+
+  - name: current_balance
+    type: uint256
+    required: false
+    description: Current balance in wei (optional, will fetch if not provided)
+
+  - name: chain_id
+    type: uint256
+    required: false
+    default: 1
+    description: Chain ID to check balance on
+
+# Workflow steps
+steps:
+  # Step 1: Fetch current balance if not provided
+  - id: fetch_balance
+    name: Fetch Wallet Balance
+    type: chainlink_function
+    condition: inputs.current_balance == null
+    config:
+      source: |
+        const address = args[0];
+        const chainId = args[1];
+
+        // Fetch balance from blockchain
+        const balance = await Functions.makeHttpRequest({
+          url: `https://api.etherscan.io/api?module=account&action=balance&address=${address}&tag=latest`,
+        });
+
+        return Functions.encodeUint256(balance.data.result);
+      args:
+        - ${inputs.wallet_address}
+        - ${inputs.chain_id}
+    outputs:
+      balance_wei: result
+
+  # Step 2: Determine required balance
+  - id: get_requirements
+    name: Get Balance Requirements
+    type: compute
+    config:
+      script: |
+        const requirements = {
+          create_agent: "10000000000000000",    // 0.01 ETH in wei
+          hire_agent: "5000000000000000",       // 0.005 ETH in wei
+          verify_wallet: "1000000000000000"     // 0.001 ETH in wei
+        };
+
+        return requirements[actionType];
+      inputs:
+        actionType: ${inputs.action_type}
+    outputs:
+      required_balance: result
+
+  # Step 3: Compare balances
+  - id: check_sufficient
+    name: Check Sufficient Balance
+    type: compute
+    config:
+      script: |
+        const current = BigInt(currentBalance || fetchedBalance);
+        const required = BigInt(requiredBalance);
+
+        return {
+          sufficient: current >= required,
+          current: current.toString(),
+          required: required.toString(),
+          shortfall: current < required ? (required - current).toString() : "0"
+        };
+      inputs:
+        currentBalance: ${inputs.current_balance}
+        fetchedBalance: ${steps.fetch_balance.outputs.balance_wei}
+        requiredBalance: ${steps.get_requirements.outputs.required_balance}
+    outputs:
+      is_sufficient: result.sufficient
+      current_balance: result.current
+      required_balance: result.required
+      shortfall: result.shortfall
+
+  # Step 4: Record verification on-chain
+  - id: record_verification
+    name: Record Balance Verification
+    type: contract_write
+    condition: steps.check_sufficient.outputs.is_sufficient == true
+    config:
+      contract: BalanceVerifier
+      function: recordVerification
+      args:
+        - ${inputs.wallet_address}
+        - ${inputs.action_type}
+        - ${steps.check_sufficient.outputs.current_balance}
+        - ${steps.check_sufficient.outputs.required_balance}
+        - ${workflow.execution_id}
+    outputs:
+      tx_hash: transaction.hash
+      block_number: transaction.blockNumber
+
+  # Step 5: Emit verification event
+  - id: emit_event
+    name: Emit Verification Event
+    type: event_emit
+    config:
+      event: BalanceVerified
+      data:
+        wallet: ${inputs.wallet_address}
+        action: ${inputs.action_type}
+        sufficient: ${steps.check_sufficient.outputs.is_sufficient}
+        balance: ${steps.check_sufficient.outputs.current_balance}
+        required: ${steps.check_sufficient.outputs.required_balance}
+        workflowId: ${workflow.execution_id}
+        timestamp: ${workflow.timestamp}
+
+# Workflow outputs
+outputs:
+  - name: verified
+    value: ${steps.check_sufficient.outputs.is_sufficient}
+    description: Whether balance is sufficient
+
+  - name: current_balance
+    value: ${steps.check_sufficient.outputs.current_balance}
+    description: Current wallet balance in wei
+
+  - name: required_balance
+    value: ${steps.check_sufficient.outputs.required_balance}
+    description: Required balance in wei
+
+  - name: shortfall
+    value: ${steps.check_sufficient.outputs.shortfall}
+    description: Amount short in wei (0 if sufficient)
+
+  - name: tx_hash
+    value: ${steps.record_verification.outputs.tx_hash}
+    description: Transaction hash of on-chain record
+
+  - name: block_number
+    value: ${steps.record_verification.outputs.block_number}
+    description: Block number of verification
+
+# Error handling
+error_handling:
+  - on_error: fetch_balance
+    action: retry
+    max_retries: 3
+    backoff: exponential
+
+  - on_error: record_verification
+    action: log_and_continue
+    message: Failed to record on-chain, but verification completed
+
+# Monitoring
+monitoring:
+  metrics:
+    - name: balance_checks_total
+      type: counter
+      labels: [action_type, sufficient]
+
+    - name: balance_check_duration
+      type: histogram
+      labels: [action_type]
+
+    - name: insufficient_balance_count
+      type: counter
+      labels: [action_type]
+
+# Notifications
+notifications:
+  - condition: steps.check_sufficient.outputs.is_sufficient == false
+    type: webhook
+    url: ${env.NOTIFICATION_WEBHOOK_URL}
+    message: "Insufficient balance detected for ${inputs.action_type}"

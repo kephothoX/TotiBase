@@ -1,0 +1,10 @@
+{
+  "x402PaymentHubAddress": "0x0000000000000000000000000000000000000000",
+  "agentRegistryAddress": "0x0000000000000000000000000000000000000000",
+  "chainSelector": "ethereum-testnet-sepolia",
+  "minPaymentAmount": "1000000000000000",
+  "platformAddress": "0x0000000000000000000000000000000000000000",
+  "operationsAddress": "0x0000000000000000000000000000000000000000",
+  "maxRetries": 3,
+  "gasLimitMultiplier": 1.2
+}

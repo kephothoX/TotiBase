@@ -1,0 +1,11 @@
+{
+  "authorizedEVMAddress": "0x0000000000000000000000000000000000000000",
+  "geminiApiEndpoint": "https://generativelanguage.googleapis.com",
+  "geminiModel": "gemini-2.5-flash",
+  "ipfsGateway": "https://gateway.pinata.cloud",
+  "agentRegistryAddress": "0x0000000000000000000000000000000000000000",
+  "x402PaymentHubAddress": "0x0000000000000000000000000000000000000000",
+  "chainSelectorName": "ethereum-testnet-sepolia",
+  "maxExecutionTime": 30,
+  "geminiTimeout": 30
+}

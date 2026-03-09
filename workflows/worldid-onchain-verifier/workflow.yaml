@@ -1,0 +1,302 @@
+# ==========================================================================
+# CRE WORKFLOW SETTINGS FILE - World ID On-Chain Verifier
+# ==========================================================================
+# HTTP-triggered workflow that verifies World ID proofs on-chain
+
+local-simulation:
+  user-workflow:
+    workflow-name: "worldid-onchain-verifier-local"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.staging.json"
+    secrets-path: "../../secrets.yaml"
+
+staging:
+  user-workflow:
+    workflow-name: "worldid-onchain-verifier-staging"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.staging.json"
+    secrets-path: "../../secrets.yaml"
+
+production:
+  user-workflow:
+    workflow-name: "worldid-onchain-verifier-production"
+  workflow-artifacts:
+    workflow-path: "./main.ts"
+    config-path: "./config.production.json"
+    secrets-path: "../../secrets.yaml"
+
+# Legacy documentation format below (for reference)
+# ==========================================================================
+
+# Workflow inputs (documentation)
+inputs:
+  - name: agent_id
+    type: string
+    required: true
+    description: Agent ID to verify
+
+  - name: nullifier_hash
+    type: bytes32
+    required: true
+    description: World ID nullifier hash
+
+  - name: merkle_root
+    type: bytes32
+    required: true
+    description: World ID merkle root
+
+  - name: proof
+    type: bytes
+    required: true
+    description: World ID zero-knowledge proof
+
+  - name: verification_level
+    type: string
+    required: true
+    enum: [orb, device]
+    description: World ID verification level
+
+  - name: action
+    type: string
+    required: false
+    default: agent-verification
+    description: Action identifier for World ID
+
+  - name: signal
+    type: string
+    required: false
+    description: Optional signal for verification
+
+# Workflow steps
+steps:
+  # Step 1: Validate proof format
+  - id: validate_proof
+    name: Validate Proof Format
+    type: compute
+    config:
+      script: |
+        // Validate nullifier hash
+        if (!/^0x[0-9a-fA-F]{64}$/.test(nullifierHash)) {
+          throw new Error("Invalid nullifier hash format");
+        }
+
+        // Validate merkle root
+        if (!/^0x[0-9a-fA-F]{64}$/.test(merkleRoot)) {
+          throw new Error("Invalid merkle root format");
+        }
+
+        // Validate proof
+        if (!proof || proof.length === 0) {
+          throw new Error("Proof cannot be empty");
+        }
+
+        return { valid: true };
+      inputs:
+        nullifierHash: ${inputs.nullifier_hash}
+        merkleRoot: ${inputs.merkle_root}
+        proof: ${inputs.proof}
+    outputs:
+      is_valid: result.valid
+
+  # Step 2: Check if nullifier already used
+  - id: check_nullifier
+    name: Check Nullifier Usage
+    type: contract_read
+    config:
+      contract: WorldIDRouter
+      function: nullifierHashes
+      args:
+        - ${inputs.nullifier_hash}
+    outputs:
+      already_used: result
+
+  # Step 3: Verify proof with World ID contract
+  - id: verify_worldid
+    name: Verify World ID Proof
+    type: contract_write
+    condition: steps.check_nullifier.outputs.already_used == false
+    config:
+      contract: WorldIDRouter
+      function: verifyProof
+      args:
+        - ${inputs.merkle_root}
+        - ${inputs.nullifier_hash}
+        - ${inputs.proof}
+        - ${inputs.action}
+        - ${inputs.signal}
+      gas_limit: 500000
+    outputs:
+      verified: result
+      tx_hash: transaction.hash
+      block_number: transaction.blockNumber
+      gas_used: transaction.gasUsed
+
+  # Step 4: Record verification in agent registry
+  - id: record_agent_verification
+    name: Record Agent Verification
+    type: contract_write
+    condition: steps.verify_worldid.outputs.verified == true
+    config:
+      contract: AgentRegistry
+      function: setWorldIDVerification
+      args:
+        - ${inputs.agent_id}
+        - ${inputs.nullifier_hash}
+        - ${inputs.verification_level}
+        - ${steps.verify_worldid.outputs.tx_hash}
+        - ${workflow.execution_id}
+    outputs:
+      registry_tx_hash: transaction.hash
+      registry_block: transaction.blockNumber
+
+  # Step 5: Update agent metadata
+  - id: update_metadata
+    name: Update Agent Metadata
+    type: http_request
+    condition: steps.record_agent_verification.success == true
+    config:
+      method: POST
+      url: ${env.API_URL}/api/agents/${inputs.agent_id}/worldid-verified
+      headers:
+        Content-Type: application/json
+        Authorization: Bearer ${env.API_KEY}
+      body:
+        nullifierHash: ${inputs.nullifier_hash}
+        verificationLevel: ${inputs.verification_level}
+        txHash: ${steps.verify_worldid.outputs.tx_hash}
+        blockNumber: ${steps.verify_worldid.outputs.block_number}
+        workflowId: ${workflow.execution_id}
+        verifiedAt: ${workflow.timestamp}
+    outputs:
+      api_response: response.data
+
+  # Step 6: Emit verification event
+  - id: emit_event
+    name: Emit Verification Event
+    type: event_emit
+    config:
+      event: WorldIDVerified
+      data:
+        agentId: ${inputs.agent_id}
+        nullifierHash: ${inputs.nullifier_hash}
+        verificationLevel: ${inputs.verification_level}
+        merkleRoot: ${inputs.merkle_root}
+        verified: ${steps.verify_worldid.outputs.verified}
+        txHash: ${steps.verify_worldid.outputs.tx_hash}
+        blockNumber: ${steps.verify_worldid.outputs.block_number}
+        workflowId: ${workflow.execution_id}
+        timestamp: ${workflow.timestamp}
+
+  # Step 7: Send notification
+  - id: notify_verification
+    name: Send Verification Notification
+    type: webhook
+    condition: steps.verify_worldid.outputs.verified == true
+    config:
+      url: ${env.NOTIFICATION_WEBHOOK_URL}
+      method: POST
+      body:
+        type: worldid_verified
+        agentId: ${inputs.agent_id}
+        verificationLevel: ${inputs.verification_level}
+        txHash: ${steps.verify_worldid.outputs.tx_hash}
+        workflowId: ${workflow.execution_id}
+
+# Workflow outputs
+outputs:
+  - name: verified
+    value: ${steps.verify_worldid.outputs.verified}
+    description: Whether World ID proof was verified
+
+  - name: nullifier_hash
+    value: ${inputs.nullifier_hash}
+    description: World ID nullifier hash
+
+  - name: verification_level
+    value: ${inputs.verification_level}
+    description: Verification level (orb or device)
+
+  - name: tx_hash
+    value: ${steps.verify_worldid.outputs.tx_hash}
+    description: Transaction hash of verification
+
+  - name: block_number
+    value: ${steps.verify_worldid.outputs.block_number}
+    description: Block number of verification
+
+  - name: gas_used
+    value: ${steps.verify_worldid.outputs.gas_used}
+    description: Gas used for verification
+
+  - name: registry_tx_hash
+    value: ${steps.record_agent_verification.outputs.registry_tx_hash}
+    description: Transaction hash of registry update
+
+  - name: workflow_id
+    value: ${workflow.execution_id}
+    description: Workflow execution ID
+
+# Error handling
+error_handling:
+  - on_error: verify_worldid
+    action: fail
+    message: World ID verification failed
+
+  - on_error: record_agent_verification
+    action: retry
+    max_retries: 3
+    backoff: exponential
+
+  - on_error: update_metadata
+    action: log_and_continue
+    message: Failed to update metadata, but verification succeeded
+
+# Conditions
+conditions:
+  - name: nullifier_already_used
+    condition: steps.check_nullifier.outputs.already_used == true
+    action: fail
+    message: Nullifier hash already used
+
+# Monitoring
+monitoring:
+  metrics:
+    - name: worldid_verifications_total
+      type: counter
+      labels: [verification_level, verified]
+
+    - name: worldid_verification_duration
+      type: histogram
+      labels: [verification_level]
+
+    - name: worldid_verification_gas_used
+      type: histogram
+      labels: [verification_level]
+
+    - name: worldid_nullifier_reuse_attempts
+      type: counter
+
+# Notifications
+notifications:
+  - condition: steps.verify_worldid.outputs.verified == false
+    type: webhook
+    url: ${env.ALERT_WEBHOOK_URL}
+    message: "World ID verification failed for agent ${inputs.agent_id}"
+
+  - condition: steps.check_nullifier.outputs.already_used == true
+    type: webhook
+    url: ${env.ALERT_WEBHOOK_URL}
+    message: "Nullifier reuse attempt detected for agent ${inputs.agent_id}"
+    priority: high
+
+# Security
+security:
+  - require_signature: true
+    signer: ${env.WORKFLOW_SIGNER_ADDRESS}
+
+  - rate_limit:
+      max_requests: 100
+      window: 3600
+      per: wallet_address

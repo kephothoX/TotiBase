@@ -1,0 +1,49 @@
+{
+  "tenderly": {
+    "accessToken": "4S4znzuWWMfH9UX3NGWoAkbHiULDCu2b",
+    "accountSlug": "project",
+    "projectSlug": "project",
+    "rpcUrls": {
+      "ethereum": "https://sepolia.gateway.tenderly.co/LIRAv5TH7WeMtFbVHZ07d",
+      "sepolia": "https://virtual.sepolia.us-west.rpc.tenderly.co/fcc2e293-4e9e-4f4c-871b-140cae2fed68",
+      "optimism": "https://virtual.optimism-sepolia.eu.rpc.tenderly.co/e6d4206d-1a16-4796-b1a3-45b1bc5edbd4",
+      "arbitrum": "https://virtual.optimism-sepolia.eu.rpc.tenderly.co/e6d4206d-1a16-4796-b1a3-45b1bc5edbd4",
+      "polygon": "https://virtual.polygon-amoy.eu.rpc.tenderly.co/778422ca-dda1-40cb-b5bc-2523e5b4c052",
+      "base": "https://virtual.base-sepolia.eu.rpc.tenderly.co/085a4fc2-e721-4255-badf-8a3dee42e2ff",
+      "avalanche": "https://virtual.avalanche.eu.rpc.tenderly.co/dbc49018-c165-4fd5-a1d1-7d2bbc10e696"
+    },
+    "virtualTestNetRpc": "https://sepolia.gateway.tenderly.co/LIRAv5TH7WeMtFbVHZ07d"
+  },
+  "networks": {
+    "sepolia": {
+      "chainId": 11155111,
+      "rpcUrl": "https://virtual.sepolia.us-west.rpc.tenderly.co/fcc2e293-4e9e-4f4c-871b-140cae2fed68",
+      "explorer": "https://dashboard.tenderly.co/"
+    },
+    "optimismSepolia": {
+      "chainId": 11155420,
+      "rpcUrl": "https://virtual.optimism-sepolia.eu.rpc.tenderly.co/e6d4206d-1a16-4796-b1a3-45b1bc5edbd4",
+      "explorer": "https://dashboard.tenderly.co/"
+    },
+    "arbitrumSepolia": {
+      "chainId": 421614,
+      "rpcUrl": "https://virtual.optimism-sepolia.eu.rpc.tenderly.co/e6d4206d-1a16-4796-b1a3-45b1bc5edbd4",
+      "explorer": "https://dashboard.tenderly.co/"
+    },
+    "polygonAmoy": {
+      "chainId": 80002,
+      "rpcUrl": "https://virtual.polygon-amoy.eu.rpc.tenderly.co/778422ca-dda1-40cb-b5bc-2523e5b4c052",
+      "explorer": "https://dashboard.tenderly.co/"
+    },
+    "baseSepolia": {
+      "chainId": 84532,
+      "rpcUrl": "https://virtual.base-sepolia.eu.rpc.tenderly.co/085a4fc2-e721-4255-badf-8a3dee42e2ff",
+      "explorer": "https://dashboard.tenderly.co/"
+    },
+    "avalanche": {
+      "chainId": 43113,
+      "rpcUrl": "https://virtual.avalanche.eu.rpc.tenderly.co/dbc49018-c165-4fd5-a1d1-7d2bbc10e696",
+      "explorer": "https://dashboard.tenderly.co/"
+    }
+  }
+}

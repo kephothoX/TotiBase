@@ -1,0 +1,21 @@
+{
+  "name": "worldid-agent-verifier",
+  "version": "1.0.0",
+  "description": "Chainlink CRE workflow for on-chain World ID verification",
+  "type": "module",
+  "main": "workflow.ts",
+  "scripts": {
+    "build": "cre workflow build",
+    "simulate": "cre workflow simulate",
+    "deploy:staging": "cre workflow deploy --target staging",
+    "deploy:production": "cre workflow deploy --target production",
+    "logs": "cre workflow logs --limit 100",
+    "status": "cre workflow status"
+  },
+  "dependencies": {
+    "@chainlink/cre-sdk-typescript": "^1.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@chainlink/contracts/src/v0.8/automation/AutomationCompatible.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+import "./AgentReputationGovernance.sol";
+
+/**
+ * @title ChainlinkAutomation
+ * @notice Automated maintenance and updates using Chainlink Automation (Keepers)
+ * @dev Performs scheduled tasks like reputation updates, dispute resolution, and governance
+ *
+ * CRE Workflow Integration:
+ * - Automated reputation recalculation
+ * - Scheduled dispute escalation
+ * - Proposal execution automation
+ * - Pool rebalancing
+ * - All operations can be simulated on Tenderly before execution
+ */
+contract ChainlinkAutomation is AutomationCompatibleInterface, Ownable {
+    // Connected contracts
+    AgentReputationGovernance public reputationContract;
+
+    // Automation configuration
+    uint256 public lastReputationUpdate;
+    uint256 public lastDisputeCheck;
+    uint256 public lastProposalCheck;
+    uint256 public lastPoolRebalance;
+
+    // Update intervals
+    uint256 public reputationUpdateInterval = 1 days;
+    uint256 public disputeCheckInterval = 6 hours;
+    uint256 public proposalCheckInterval = 1 hours;
+    uint256 public poolRebalanceInterval = 7 days;
+
+    // Automation flags
+    bool public reputationUpdateEnabled = true;
+    bool public disputeCheckEnabled = true;
+    bool public proposalCheckEnabled = true;
+    bool public poolRebalanceEnabled = true;
+
+    // Performance tracking
+    uint256 public totalUpkeepsPerformed;
+    uint256 public totalReputationUpdates;
+    uint256 public totalDisputeChecks;
+    uint256 public totalProposalChecks;
+    uint256 public totalPoolRebalances;
+
+    // Events
+    event ReputationUpdated(uint256 timestamp, uint256 agentsUpdated);
+    event DisputesChecked(uint256 timestamp, uint256 disputesEscalated);
+    event ProposalsChecked(uint256 timestamp, uint256 proposalsExecuted);
+    event PoolRebalanced(uint256 timestamp, uint256 poolsRebalanced);
+    event UpkeepPerformed(string indexed taskType, uint256 timestamp);
+    event ConfigUpdated(string parameter, uint256 newValue);
+    event AutomationToggled(string taskType, bool enabled);
+
+    constructor(address _reputationContract) Ownable(msg.sender) {
+        require(_reputationContract != address(0), "Invalid reputation contract");
+        reputationContract = AgentReputationGovernance(_reputationContract);
+
+        // Initialize timestamps
+        lastReputationUpdate = block.timestamp;
+        lastDisputeCheck = block.timestamp;
+        lastProposalCheck = block.timestamp;
+        lastPoolRebalance = block.timestamp;
+    }
+
+    /**
+     * @notice Check if upkeep is needed (called by Chainlink Automation)
+     * @dev Returns true if any automated task needs to be performed
+     * @param checkData Additional data for checking (unused)
+     * @return upkeepNeeded Whether upkeep is needed
+     * @return performData Encoded data about which tasks to perform
+     */
+    function checkUpkeep(bytes calldata checkData)
+        external
+        view
+        override
+        returns (bool upkeepNeeded, bytes memory performData)
+    {
+        // Check each task type
+        bool needsReputationUpdate = reputationUpdateEnabled &&
+            (block.timestamp - lastReputationUpdate) >= reputationUpdateInterval;
+
+        bool needsDisputeCheck = disputeCheckEnabled &&
+            (block.timestamp - lastDisputeCheck) >= disputeCheckInterval;
+
+        bool needsProposalCheck = proposalCheckEnabled &&
+            (block.timestamp - lastProposalCheck) >= proposalCheckInterval;
+
+        bool needsPoolRebalance = poolRebalanceEnabled &&
+            (block.timestamp - lastPoolRebalance) >= poolRebalanceInterval;
+
+        // Return true if any task needs to be performed
+        upkeepNeeded = needsReputationUpdate || needsDisputeCheck ||
+                       needsProposalCheck || needsPoolRebalance;
+
+        // Encode which tasks need to be performed
+        performData = abi.encode(
+            needsReputationUpdate,
+            needsDisputeCheck,
+            needsProposalCheck,
+            needsPoolRebalance
+        );
+    }
+
+    /**
+     * @notice Perform upkeep (called by Chainlink Automation)
+     * @dev Executes the automated tasks that need to be performed
+     * @param performData Encoded data about which tasks to perform
+     */
+    function performUpkeep(bytes calldata performData) external override {
+        // Decode which tasks to perform
+        (
+            bool doReputationUpdate,
+            bool doDisputeCheck,
+            bool doProposalCheck,
+            bool doPoolRebalance
+        ) = abi.decode(performData, (bool, bool, bool, bool));
+
+        // Perform reputation update
+        if (doReputationUpdate &&
+            (block.timestamp - lastReputationUpdate) >= reputationUpdateInterval) {
+            _updateReputations();
+        }
+
+        // Check and escalate disputes
+        if (doDisputeCheck &&
+            (block.timestamp - lastDisputeCheck) >= disputeCheckInterval) {
+            _checkDisputes();
+        }
+
+        // Check and execute proposals
+        if (doProposalCheck &&
+            (block.timestamp - lastProposalCheck) >= proposalCheckInterval) {
+            _checkProposals();
+        }
+
+        // Rebalance pools
+        if (doPoolRebalance &&
+            (block.timestamp - lastPoolRebalance) >= poolRebalanceInterval) {
+            _rebalancePools();
+        }
+
+        totalUpkeepsPerformed++;
+    }
+
+    /**
+     * @notice Update all agent reputations
+     * @dev Internal function called by performUpkeep
+     */
+    function _updateReputations() internal {
+        lastReputationUpdate = block.timestamp;
+
+        // Call reputation contract to update all agents
+        uint256 agentsUpdated = reputationContract.updateAllReputations();
+
+        totalReputationUpdates++;
+        emit ReputationUpdated(block.timestamp, agentsUpdated);
+        emit UpkeepPerformed("ReputationUpdate", block.timestamp);
+    }
+
+    /**
+     * @notice Check and escalate old disputes
+     * @dev Internal function called by performUpkeep
+     */
+    function _checkDisputes() internal {
+        lastDisputeCheck = block.timestamp;
+
+        // Check for disputes older than 7 days
+        uint256 disputesEscalated = reputationContract.escalateOldDisputes(7 days);
+
+        totalDisputeChecks++;
+        emit DisputesChecked(block.timestamp, disputesEscalated);
+        emit UpkeepPerformed("DisputeCheck", block.timestamp);
+    }
+
+    /**
+     * @notice Check and execute ready proposals
+     * @dev Internal function called by performUpkeep
+     */
+    function _checkProposals() internal {
+        lastProposalCheck = block.timestamp;
+
+        // Execute proposals that are ready
+        uint256 proposalsExecuted = reputationContract.executeReadyProposals();
+
+        totalProposalChecks++;
+        emit ProposalsChecked(block.timestamp, proposalsExecuted);
+        emit UpkeepPerformed("ProposalCheck", block.timestamp);
+    }
+
+    /**
+     * @notice Rebalance trading pools
+     * @dev Internal function called by performUpkeep
+     */
+    function _rebalancePools() internal {
+        lastPoolRebalance = block.timestamp;
+
+        // Rebalance pools (implementation depends on AgentTradingPool)
+        // This is a placeholder - actual implementation would call trading pool contract
+        uint256 poolsRebalanced = 0; // Placeholder
+
+        totalPoolRebalances++;
+        emit PoolRebalanced(block.timestamp, poolsRebalanced);
+        emit UpkeepPerformed("PoolRebalance", block.timestamp);
+    }
+
+    /**
+     * @notice Manually trigger reputation update (for testing/emergency)
+     * @dev Only owner can call this
+     */
+    function manualReputationUpdate() external onlyOwner {
+        _updateReputations();
+    }
+
+    /**
+     * @notice Manually trigger dispute check (for testing/emergency)
+     * @dev Only owner can call this
+     */
+    function manualDisputeCheck() external onlyOwner {
+        _checkDisputes();
+    }
+
+    /**
+     * @notice Manually trigger proposal check (for testing/emergency)
+     * @dev Only owner can call this
+     */
+    function manualProposalCheck() external onlyOwner {
+        _checkProposals();
+    }
+
+    /**
+     * @notice Manually trigger pool rebalance (for testing/emergency)
+     * @dev Only owner can call this
+     */
+    function manualPoolRebalance() external onlyOwner {
+        _rebalancePools();
+    }
+
+    /**
+     * @notice Update reputation update interval
+     * @param newInterval New interval in seconds
+     */
+    function setReputationUpdateInterval(uint256 newInterval) external onlyOwner {
+        require(newInterval >= 1 hours, "Interval too short");
+        require(newInterval <= 30 days, "Interval too long");
+        reputationUpdateInterval = newInterval;
+        emit ConfigUpdated("reputationUpdateInterval", newInterval);
+    }
+
+    /**
+     * @notice Update dispute check interval
+     * @param newInterval New interval in seconds
+     */
+    function setDisputeCheckInterval(uint256 newInterval) external onlyOwner {
+        require(newInterval >= 1 hours, "Interval too short");
+        require(newInterval <= 7 days, "Interval too long");
+        disputeCheckInterval = newInterval;
+        emit ConfigUpdated("disputeCheckInterval", newInterval);
+    }
+
+    /**
+     * @notice Update proposal check interval
+     * @param newInterval New interval in seconds
+     */
+    function setProposalCheckInterval(uint256 newInterval) external onlyOwner {
+        require(newInterval >= 30 minutes, "Interval too short");
+        require(newInterval <= 1 days, "Interval too long");
+        proposalCheckInterval = newInterval;
+        emit ConfigUpdated("proposalCheckInterval", newInterval);
+    }
+
+    /**
+     * @notice Update pool rebalance interval
+     * @param newInterval New interval in seconds
+     */
+    function setPoolRebalanceInterval(uint256 newInterval) external onlyOwner {
+        require(newInterval >= 1 days, "Interval too short");
+        require(newInterval <= 30 days, "Interval too long");
+        poolRebalanceInterval = newInterval;
+        emit ConfigUpdated("poolRebalanceInterval", newInterval);
+    }
+
+    /**
+     * @notice Toggle reputation update automation
+     * @param enabled Whether to enable or disable
+     */
+    function toggleReputationUpdate(bool enabled) external onlyOwner {
+        reputationUpdateEnabled = enabled;
+        emit AutomationToggled("ReputationUpdate", enabled);
+    }
+
+    /**
+     * @notice Toggle dispute check automation
+     * @param enabled Whether to enable or disable
+     */
+    function toggleDisputeCheck(bool enabled) external onlyOwner {
+        disputeCheckEnabled = enabled;
+        emit AutomationToggled("DisputeCheck", enabled);
+    }
+
+    /**
+     * @notice Toggle proposal check automation
+     * @param enabled Whether to enable or disable
+     */
+    function toggleProposalCheck(bool enabled) external onlyOwner {
+        proposalCheckEnabled = enabled;
+        emit AutomationToggled("ProposalCheck", enabled);
+    }
+
+    /**
+     * @notice Toggle pool rebalance automation
+     * @param enabled Whether to enable or disable
+     */
+    function togglePoolRebalance(bool enabled) external onlyOwner {
+        poolRebalanceEnabled = enabled;
+        emit AutomationToggled("PoolRebalance", enabled);
+    }
+
+    /**
+     * @notice Update reputation contract address
+     * @param newContract New reputation contract address
+     */
+    function updateReputationContract(address newContract) external onlyOwner {
+        require(newContract != address(0), "Invalid contract address");
+        reputationContract = AgentReputationGovernance(newContract);
+    }
+
+    /**
+     * @notice Get automation status
+     * @return status Struct containing all automation status information
+     */
+    function getAutomationStatus() external view returns (
+        bool reputationEnabled,
+        bool disputeEnabled,
+        bool proposalEnabled,
+        bool poolEnabled,
+        uint256 lastReputation,
+        uint256 lastDispute,
+        uint256 lastProposal,
+        uint256 lastPool,
+        uint256 totalUpkeeps
+    ) {
+        return (
+            reputationUpdateEnabled,
+            disputeCheckEnabled,
+            proposalCheckEnabled,
+            poolRebalanceEnabled,
+            lastReputationUpdate,
+            lastDisputeCheck,
+            lastProposalCheck,
+            lastPoolRebalance,
+            totalUpkeepsPerformed
+        );
+    }
+
+    /**
+     * @notice Get performance metrics
+     * @return metrics Struct containing performance metrics
+     */
+    function getPerformanceMetrics() external view returns (
+        uint256 upkeeps,
+        uint256 reputationUpdates,
+        uint256 disputeChecks,
+        uint256 proposalChecks,
+        uint256 poolRebalances
+    ) {
+        return (
+            totalUpkeepsPerformed,
+            totalReputationUpdates,
+            totalDisputeChecks,
+            totalProposalChecks,
+            totalPoolRebalances
+        );
+    }
+
+    /**
+     * @notice Simulate upkeep execution (for Tenderly simulation)
+     * @dev This function can be called to test upkeep logic before actual execution
+     * @return success Whether the simulation was successful
+     * @return tasksPerformed Array of task names that would be performed
+     */
+    function simulateUpkeep() external view returns (
+        bool success,
+        string[] memory tasksPerformed
+    ) {
+        string[] memory tasks = new string[](4);
+        uint256 taskCount = 0;
+
+        if (reputationUpdateEnabled &&
+            (block.timestamp - lastReputationUpdate) >= reputationUpdateInterval) {
+            tasks[taskCount] = "ReputationUpdate";
+            taskCount++;
+        }
+
+        if (disputeCheckEnabled &&
+            (block.timestamp - lastDisputeCheck) >= disputeCheckInterval) {
+            tasks[taskCount] = "DisputeCheck";
+            taskCount++;
+        }
+
+        if (proposalCheckEnabled &&
+            (block.timestamp - lastProposalCheck) >= proposalCheckInterval) {
+            tasks[taskCount] = "ProposalCheck";
+            taskCount++;
+        }
+
+        if (poolRebalanceEnabled &&
+            (block.timestamp - lastPoolRebalance) >= poolRebalanceInterval) {
+            tasks[taskCount] = "PoolRebalance";
+            taskCount++;
+        }
+
+        // Resize array to actual task count
+        string[] memory result = new string[](taskCount);
+        for (uint256 i = 0; i < taskCount; i++) {
+            result[i] = tasks[i];
+        }
+
+        return (taskCount > 0, result);
+    }
+}
